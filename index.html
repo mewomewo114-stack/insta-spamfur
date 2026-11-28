@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Insta Spam Panel</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #121212; color: #e0e0e0; margin: 0; padding: 20px; display: flex; height: 100vh; box-sizing: border-box; }
+        .container { display: flex; width: 100%; gap: 20px; }
+        .panel { flex: 1; background: #1e1e1e; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); overflow-y: auto; }
+        h2 { color: #0095f6; margin-top: 0; }
+        label { display: block; margin-bottom: 5px; color: #aaa; font-size: 0.9em; }
+        input, textarea { width: 95%; padding: 10px; margin-bottom: 15px; background: #2c2c2c; border: 1px solid #444; color: white; border-radius: 5px; }
+        button { background: #0095f6; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; font-weight: bold; margin-right: 10px; margin-bottom: 10px; }
+        button:hover { background: #0077c2; }
+        button.stop { background: #e0245e; }
+        button.stop:hover { background: #b81d4d; }
+        #console { height: 100%; overflow-y: auto; font-family: monospace; font-size: 0.9em; }
+        .log-entry { margin-bottom: 5px; padding: 5px; border-left: 3px solid #555; background: #252525; }
+        .log-entry.success { border-color: #00ff00; color: #00ff00; }
+        .log-entry.error { border-color: #ff0000; color: #ff6666; }
+        .log-entry.warning { border-color: #ffcc00; color: #ffcc00; }
+        .hidden { display: none; }
+        .status-bar { padding: 10px; background: #2c2c2c; border-radius: 5px; margin-bottom: 20px; text-align: center; font-weight: bold; }
+        .connected { color: #00ff00; }
+        .disconnected { color: #ff6666; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Left Panel: Controls -->
+    <div class="panel">
+        <h2>🔑 Login</h2>
+        <label>Username</label>
+        <input type="text" id="username" placeholder="@username">
+        <label>Password</label>
+        <input type="password" id="password" placeholder="••••••••">
+        <button onclick="login()">Login</button>
+        
+        <div id="otpSection" class="hidden">
+            <label>Enter OTP Code</label>
+            <input type="text" id="otpInput" placeholder="123456">
+            <button onclick="submitOtp()">Submit OTP</button>
+        </div>
+
+        <hr style="border-color: #333;">
+
+        <h2>🚀 Spam Settings</h2>
+        <label>Target (GC ID or Username)</label>
+        <input type="text" id="target" placeholder="e.g., @user or gc_id_123">
+        
+        <label>Message</label>
+        <textarea id="message" rows="3" placeholder="Hello World!"></textarea>
+        
+        <label>Delay (Seconds)</label>
+        <input type="number" id="delay" value="5" min="1">
+        
+        <button onclick="startSpam()" id="btnStart">Start Spam</button>
+        <button onclick="stopSpam()" class="stop" id="btnStop" disabled>Stop Spam</button>
+
+        <div class="status-bar" id="statusBar">Status: Disconnected</div>
+    </div>
+
+    <!-- Right Panel: Console -->
+    <div class="panel">
+        <h2>📜 Live Console</h2>
+        <div id="console"></div>
+    </div>
+</div>
+
+<script>
+    const ws = new WebSocket(`ws://${window.location.host}`);
+    const consoleDiv = document.getElementById('console');
+    const statusBar = document.getElementById('statusBar');
+    const otpSection = document.getElementById('otpSection');
+
+    ws.onopen = () => {
+        updateStatus(true);
+        addLog('Connected to Server', 'success');
+    };
+
+    ws.onclose = () => {
+        updateStatus(false);
+        addLog('Disconnected from Server', 'error');
+    };
+
+    ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        addLog(data.msg, data.type);
+        
+        if (data.msg.includes('OTP Required') || data.msg.includes('Challenge')) {
+            otpSection.classList.remove('hidden');
+        }
+    };
+
+    function updateStatus(connected) {
+        if (connected) {
+            statusBar.innerHTML = '<span class="connected">● Connected</span>';
+        } else {
+            statusBar.innerHTML = '<span class="disconnected">● Disconnected</span>';
+        }
+    }
+
+    function addLog(msg, type = 'info') {
+        const div = document.createElement('div');
+        div.className = `log-entry ${type}`;
+        const time = new Date().toLocaleTimeString();
+        div.innerText = `[${time}] ${msg}`;
+        consoleDiv.prepend(div);
+        // Keep only last 100 logs
+        if (consoleDiv.children.length > 100) {
+            consoleDiv.removeChild(consoleDiv.lastChild);
+        }
+    }
+
+    async function login() {
+        const username = document.getElementById('username').value;
+        const password = document.getElementById('password').value;
+        
+        if (!username || !password) {
+            addLog('Please enter username and password', 'warning');
+            return;
+        }
+
+        try {
+            const response = await fetch('/api/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+            const data = await response.json();
+            if (data.success) {
+                addLog('Login initiated', 'success');
+            } else {
+                addLog(`Login failed: ${data.error}`, 'error');
+            }
+        } catch (e) {
+            addLog(`Network Error: ${e.message}`, 'error');
+        }
+    }
+
+    async function submitOtp() {
+        const code = document.getElementById('otpInput').value;
+        if (!code) return;
+
+        try {
+            const response = await fetch('/api/otp', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code })
+            });
+            const data = await response.json();
+            if (data.success) {
+                document.getElementById('otpInput').value = '';
+                otpSection.classList.add('hidden');
+                addLog('OTP submitted', 'info');
+            }
+        } catch (e) {
+            addLog(`OTP Error: ${e.message}`, 'error');
+        }
+    }
+
+    async function startSpam() {
+        const target = document.getElementById('target').value;
+        const message = document.getElementById('message').value;
+        const delay = document.getElementById('delay').value;
+
+        if (!target || !message || !delay) {
+            addLog('Fill all spam fields', 'warning');
+            return;
+        }
+
+        try {
+            const response = await fetch('/api/spam/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ target, message, delaySeconds: delay })
+            });
+            const data = await response.json();
+            if (data.success) {
+                document.getElementById('btnStart').disabled = true;
+                document.getElementById('btnStop').disabled = false;
+                addLog('Spam started', 'success');
+            }
+        } catch (e) {
+            addLog(`Start Error: ${e.message}`, 'error');
+        }
+    }
+
+    async function stopSpam() {
+        try {
+            await fetch('/api/spam/stop', { method: 'POST' });
+            document.getElementById('btnStart').disabled = false;
+            document.getElementById('btnStop').disabled = true;
+            addLog('Spam stopped', 'warning');
+        } catch (e) {
+            addLog(`Stop Error: ${e.message}`, 'error');
+        }
+    }
+</script>
+
+</body>
+</html>
